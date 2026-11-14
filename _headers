@@ -1,0 +1,11 @@
+/*
+  Content-Type: text/html
+  Cache-Control: public, max-age=0, must-revalidate
+
+/style.css
+  Content-Type: text/css
+  Cache-Control: public, max-age=86400
+
+/script.js
+  Content-Type: application/javascript
+  Cache-Control: public, max-age=86400
