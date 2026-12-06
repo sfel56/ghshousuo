@@ -1020,6 +1020,46 @@ body {
   line-height: 1.5;
 }
 
+.dl-source-right {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.dl-latency {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin-right: 6px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.dl-latency.testing {
+  background: #2a313c;
+  color: #6b7686;
+}
+
+.dl-latency.fast {
+  background: rgba(63, 185, 80, 0.16);
+  color: #3fb950;
+}
+
+.dl-latency.mid {
+  background: rgba(210, 153, 34, 0.16);
+  color: #d29922;
+}
+
+.dl-latency.slow {
+  background: rgba(248, 81, 73, 0.16);
+  color: #f85149;
+}
+
+.dl-latency.fail {
+  background: #2a313c;
+  color: #6b7686;
+}
+
   </style>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23ffffff' d='M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z'/%3E%3C/svg%3E" />
 </head>
@@ -1815,10 +1855,18 @@ body {
 
   var DL_SOURCES = [
     { name: "官方源", prefix: "", tag: "official" },
-    { name: "ghproxy", prefix: "https://ghproxy.com/", tag: "" },
-    { name: "mirror.ghproxy", prefix: "https://mirror.ghproxy.com/", tag: "" },
     { name: "ghfast.top", prefix: "https://ghfast.top/", tag: "" },
-    { name: "ghp.ci", prefix: "https://ghp.ci/", tag: "" }
+    { name: "proxy.gitwarp.top", prefix: "https://proxy.gitwarp.top/", tag: "" },
+    { name: "gh-al.gitwarp.top", prefix: "https://gh-al.gitwarp.top/", tag: "" },
+    { name: "gh-proxy.org", prefix: "https://gh-proxy.org/", tag: "" },
+    { name: "gh-proxy.com", prefix: "https://gh-proxy.com/", tag: "" },
+    { name: "v4.gh-proxy.org", prefix: "https://v4.gh-proxy.org/", tag: "" },
+    { name: "v6.gh-proxy.org", prefix: "https://v6.gh-proxy.org/", tag: "" },
+    { name: "axisnow.gh-proxy.org", prefix: "https://axisnow.gh-proxy.org/", tag: "" },
+    { name: "cdn.gh-proxy.org", prefix: "https://cdn.gh-proxy.org/", tag: "" },
+    { name: "git.yylx.win", prefix: "https://git.yylx.win/", tag: "" },
+    { name: "fastgit.cc", prefix: "https://fastgit.cc/", tag: "" },
+    { name: "ghproxy.felicity.land", prefix: "https://ghproxy.felicity.land/", tag: "" }
   ];
 
   var dlOverlay = document.getElementById("dl-overlay");
@@ -1830,6 +1878,7 @@ body {
   var dlCustomInput = document.getElementById("dl-custom-input");
   var dlCustomBtn = document.getElementById("dl-custom-btn");
   var dlCurrentUrl = "";
+  var latencyMap = {};
 
   function getCustomSource() {
     try { return localStorage.getItem("gh-dl-custom-source") || ""; } catch (_) { return ""; }
@@ -1839,31 +1888,91 @@ body {
     try { localStorage.setItem("gh-dl-custom-source", url); } catch (_) {}
   }
 
+  function latencyText(ms) {
+    if (ms === undefined) return '<span class="dl-latency testing">测速中</span>';
+    if (ms === -1) return '<span class="dl-latency fail">超时</span>';
+    var cls = ms < 500 ? "fast" : ms < 1500 ? "mid" : "slow";
+    return '<span class="dl-latency ' + cls + '">' + ms + "ms</span>";
+  }
+
   function buildSourceList() {
     var custom = getCustomSource();
     var sources = DL_SOURCES.slice();
     if (custom) {
       sources.push({ name: "自定义源", prefix: custom, tag: "custom" });
     }
-    var html = "";
+    var official = null;
+    var mirrors = [];
     for (var i = 0; i < sources.length; i++) {
-      var s = sources[i];
+      if (sources[i].tag === "official") {
+        official = sources[i];
+      } else {
+        mirrors.push(sources[i]);
+      }
+    }
+    mirrors.sort(function (a, b) {
+      var la = latencyMap[a.prefix] === undefined ? 9999 : (latencyMap[a.prefix] === -1 ? 9998 : latencyMap[a.prefix]);
+      var lb = latencyMap[b.prefix] === undefined ? 9999 : (latencyMap[b.prefix] === -1 ? 9998 : latencyMap[b.prefix]);
+      return la - lb;
+    });
+    var all = official ? [official].concat(mirrors) : mirrors;
+    var html = "";
+    for (var j = 0; j < all.length; j++) {
+      var s = all[j];
       var finalUrl = s.prefix ? s.prefix + dlCurrentUrl : dlCurrentUrl;
-      var tagClass = s.tag ? " dl-source-tag " + s.tag : " dl-source-tag";
       var tagText = s.tag === "official" ? "官方" : (s.tag === "custom" ? "自定义" : "加速");
+      var latency = latencyText(latencyMap[s.prefix]);
       html += '<a class="dl-source-btn" href="' + escapeHtml(finalUrl) + '" target="_blank" rel="noopener">' +
         '<span class="dl-source-name">' + escapeHtml(s.name) + '</span>' +
-        '<span class="' + tagClass.trim() + '">' + tagText + '</span></a>';
+        '<span class="dl-source-right">' + latency +
+        '<span class="dl-source-tag' + (s.tag === "official" ? " official" : "") + '">' + tagText + '</span></span></a>';
     }
     dlSourceList.innerHTML = html;
   }
 
+  function testLatency(prefix) {
+    return new Promise(function (resolve) {
+      var start = Date.now();
+      var done = false;
+      var timer = setTimeout(function () {
+        if (!done) { done = true; resolve(-1); }
+      }, 5000);
+      try {
+        var xhr = new XMLHttpRequest();
+        xhr.open("HEAD", prefix + "https://github.com/sfel56/ghshousuo", true);
+        xhr.timeout = 5000;
+        xhr.onload = function () { if (!done) { done = true; clearTimeout(timer); resolve(Date.now() - start); } };
+        xhr.onerror = function () { if (!done) { done = true; clearTimeout(timer); resolve(Date.now() - start); } };
+        xhr.ontimeout = function () { if (!done) { done = true; resolve(-1); } };
+        xhr.send();
+      } catch (_) {
+        if (!done) { done = true; clearTimeout(timer); resolve(-1); }
+      }
+    });
+  }
+
+  function runLatencyTests() {
+    var mirrors = DL_SOURCES.filter(function (s) { return s.tag !== "official"; });
+    var custom = getCustomSource();
+    if (custom) mirrors.push({ name: "自定义源", prefix: custom, tag: "custom" });
+    var pending = mirrors.length;
+    mirrors.forEach(function (s) {
+      testLatency(s.prefix).then(function (ms) {
+        latencyMap[s.prefix] = ms;
+        pending--;
+        buildSourceList();
+      });
+    });
+  }
+
   function showDlModal(url, name) {
     dlCurrentUrl = url;
+    latencyMap = {};
     dlTitle.textContent = name || "下载文件";
     dlSubtitle.textContent = url;
     buildSourceList();
     dlOverlay.className = "dl-overlay show";
+    runLatencyTests();
   }
 
   function hideDlModal() {
@@ -1880,9 +1989,11 @@ body {
     if (!val) return;
     if (val.charAt(val.length - 1) !== "/") val += "/";
     saveCustomSource(val);
+    latencyMap = {};
     buildSourceList();
+    runLatencyTests();
     dlCustomInput.value = "";
-    showToast("自定义源已保存");
+    showToast("自定义源已保存，正在测速");
   });
 
   // 事件委托
