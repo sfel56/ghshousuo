@@ -1378,6 +1378,36 @@ body {
     return parts.join(" ");
   }
 
+  function parseGitHubUrl(input) {
+    var m = input.match(/^(?:https?:\/\/)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i) ||
+            input.match(/^git@github\.com:([\w.-]+)\/([\w.-]+?)(?:\.git)?$/i);
+    return m ? { owner: m[1], repo: m[2] } : null;
+  }
+
+  function fetchSingleRepo(owner, repo) {
+    state.query = owner + "/" + repo;
+    setLoading(true);
+    hideStates();
+    doFetch("https://api.github.com/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo))
+      .then(function (res) {
+        if (res.status === 404) { showError("仓库不存在：" + owner + "/" + repo); return; }
+        if (res.status === 403) { showError("请求频率受限，请稍后再试"); return; }
+        if (!res.ok) { showError("请求失败（HTTP " + res.status + "）"); return; }
+        return res.json().then(function (data) {
+          state.total = 1;
+          els.count.innerHTML = "仓库详情 · <strong>" + escapeHtml(owner + "/" + repo) + "</strong>";
+          els.results.innerHTML = renderCard(data);
+          els.pagination.hidden = true;
+        });
+      })
+      .catch(function (err) {
+        showError("网络错误：" + (err && err.message ? err.message : "未知错误"));
+      })
+      .then(function () {
+        setLoading(false);
+      });
+  }
+
   function escapeHtml(str) {
     if (!str) return "";
     return String(str).replace(/[&<>"']/g, function (c) {
@@ -1474,6 +1504,16 @@ body {
 
   function search(resetPage) {
     if (resetPage) state.page = 1;
+    var rawInput = els.input.value.trim();
+    var ghUrl = parseGitHubUrl(rawInput);
+    if (ghUrl) {
+      els.empty.hidden = true;
+      els.error.hidden = true;
+      els.count.textContent = "";
+      els.pagination.hidden = true;
+      fetchSingleRepo(ghUrl.owner, ghUrl.repo);
+      return;
+    }
     var q = buildQuery();
     if (!q) {
       showError("请输入搜索关键词或选择语言");
